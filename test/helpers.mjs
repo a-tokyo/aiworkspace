@@ -1,4 +1,7 @@
-import { mkdtempSync, mkdirSync, writeFileSync, cpSync, chmodSync, rmSync, symlinkSync } from "node:fs";
+import {
+  mkdtempSync, mkdirSync, writeFileSync, cpSync, chmodSync, rmSync, symlinkSync,
+  readdirSync, unlinkSync,
+} from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -75,11 +78,19 @@ export function buildFakeWorkspace(parentDir, opts = {}) {
  * `ignoreFile` names the ignore template in the fixture — `.npmignore` mimics an
  * install, `.gitignore` a clone, null a package shipping neither.
  */
-export function buildFakeInstalledPackage(parentDir, { ignoreFile = ".npmignore" } = {}) {
+function stripSymlinksDeep(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, entry.name);
+    if (entry.isSymbolicLink()) unlinkSync(p);
+    else if (entry.isDirectory()) stripSymlinksDeep(p);
+  }
+}
+
+export function buildFakeInstalledPackage(parentDir, { ignoreFile = ".npmignore", stripSymlinks = false } = {}) {
   const pkgRoot = join(parentDir, "pkg");
 
   for (const rel of ["bin", "scripts", "root-config"]) {
-    cpSync(join(REAL_WORKSPACE, rel), join(pkgRoot, rel), { recursive: true, dereference: false });
+    cpSync(join(REAL_WORKSPACE, rel), join(pkgRoot, rel), { recursive: true, dereference: false, verbatimSymlinks: true });
   }
   mkdirSync(join(pkgRoot, ".agents"), { recursive: true });
   cpSync(join(REAL_WORKSPACE, ".agents", "README.md"), join(pkgRoot, ".agents", "README.md"));
@@ -87,6 +98,7 @@ export function buildFakeInstalledPackage(parentDir, { ignoreFile = ".npmignore"
     cpSync(join(REAL_WORKSPACE, f), join(pkgRoot, f));
   }
   if (ignoreFile) cpSync(join(REAL_WORKSPACE, ".gitignore"), join(pkgRoot, ignoreFile));
+  if (stripSymlinks) stripSymlinksDeep(pkgRoot);
 
   return { pkgRoot, initScript: join(pkgRoot, "bin", "aiworkspace.mjs") };
 }

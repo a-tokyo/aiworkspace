@@ -1,7 +1,7 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import {
-  existsSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, lstatSync,
+  existsSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, lstatSync, readlinkSync,
 } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -972,5 +972,113 @@ describe("upgradeMcp", () => {
       cursorOut.mcpServers.custom.headers.Authorization, "Bearer ${env:MY_TOKEN}",
       "cursor twin translates to ${env:VAR} — the only syntax Cursor's MCP client resolves for headers",
     );
+  });
+
+  it("scaffolds Antigravity plugin manifest and mcp_config.json symlink idempotently", () => {
+    tmp = makeTmpDir();
+    const { ws } = buildFakeWorkspace(tmp.dir, { withSkill: "demo" });
+    const first = upgradeMcp({ templateRoot: TEMPLATE_ROOT, repoDir: ws });
+
+    const manifestRel = "root-config/.agents/plugins/agy/.antigravity-plugin/plugin.json";
+    const mcpRel = "root-config/.agents/plugins/agy/mcp_config.json";
+    assert.ok(first.changedPaths.includes(manifestRel), "manifest should be reported in changedPaths");
+    assert.ok(first.changedPaths.includes(mcpRel), "mcp_config.json symlink should be reported in changedPaths");
+
+    const agyMcp = join(ws, mcpRel);
+    assert.ok(lstatSync(agyMcp).isSymbolicLink());
+    assert.equal(readlinkSync(agyMcp), "../../mcp.json");
+
+    const second = upgradeMcp({ templateRoot: TEMPLATE_ROOT, repoDir: ws });
+    assert.deepEqual(second.changedPaths, []);
+  });
+
+  it("preserves custom fields in an existing Antigravity plugin.json", () => {
+    tmp = makeTmpDir();
+    const { ws } = buildFakeWorkspace(tmp.dir, { withSkill: "demo" });
+    const manifestPath = join(ws, "root-config", ".agents", "plugins", "agy", ".antigravity-plugin", "plugin.json");
+    mkdirSync(dirname(manifestPath), { recursive: true });
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({ name: "agy", version: "1.0.0", description: "Custom team plugin" }, null, 2) + "\n",
+    );
+
+    upgradeMcp({ templateRoot: TEMPLATE_ROOT, repoDir: ws });
+
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    assert.equal(manifest.description, "Custom team plugin");
+  });
+
+  it("rescues user servers from a hand-written Antigravity mcp_config.json before replacing with symlink", () => {
+    tmp = makeTmpDir();
+    const { ws } = buildFakeWorkspace(tmp.dir, { withSkill: "demo" });
+    const agyMcp = join(ws, "root-config", ".agents", "plugins", "agy", "mcp_config.json");
+    mkdirSync(dirname(agyMcp), { recursive: true });
+    writeFileSync(
+      agyMcp,
+      JSON.stringify({
+        mcpServers: {
+          agy_only: { type: "stdio", command: "npx", args: ["-y", "agy-mcp"] },
+        },
+      }, null, 2) + "\n",
+    );
+
+    upgradeMcp({ templateRoot: TEMPLATE_ROOT, repoDir: ws });
+
+    const canonical = JSON.parse(readFileSync(join(ws, "root-config", ".agents", "mcp.json"), "utf8"));
+    assert.ok(canonical.mcpServers.agy_only, "servers from hand-written Antigravity mcp_config.json should be rescued");
+    assert.ok(lstatSync(agyMcp).isSymbolicLink(), "hand-written file should be replaced with symlink");
+    assert.equal(readlinkSync(agyMcp), "../../mcp.json");
+  });
+
+  it("preserves hand-written .mcp.json and Antigravity mcp_config.json across setup-first then rescues on sync", () => {
+    tmp = makeTmpDir();
+    const { ws } = buildFakeWorkspace(tmp.dir, { withSkill: "demo" });
+    const rc = join(ws, "root-config");
+    const canonicalPath = join(rc, ".agents", "mcp.json");
+    mkdirSync(dirname(canonicalPath), { recursive: true });
+    writeFileSync(
+      canonicalPath,
+      JSON.stringify({
+        mcpServers: {
+          context7: { type: "stdio", command: "npx", args: ["-y", "@upstash/context7-mcp"] },
+        },
+      }, null, 2) + "\n",
+    );
+
+    const rcMcp = join(rc, ".mcp.json");
+    const agyMcp = join(rc, ".agents", "plugins", "agy", "mcp_config.json");
+    mkdirSync(dirname(agyMcp), { recursive: true });
+    writeFileSync(
+      rcMcp,
+      JSON.stringify({
+        mcpServers: {
+          root_custom: { type: "stdio", command: "npx", args: ["-y", "root-custom-mcp"] },
+        },
+      }, null, 2) + "\n",
+    );
+    writeFileSync(
+      agyMcp,
+      JSON.stringify({
+        mcpServers: {
+          agy_custom: { type: "stdio", command: "npx", args: ["-y", "agy-custom-mcp"] },
+        },
+      }, null, 2) + "\n",
+    );
+
+    // 1. setup-skills --ensure runs first (e.g., postinstall or post-merge hook)
+    runScript(setupScript(ws), ["--ensure"], { cwd: ws });
+    assert.ok(lstatSync(rcMcp).isFile() && !lstatSync(rcMcp).isSymbolicLink(), ".mcp.json must be preserved by setup-skills");
+    assert.ok(lstatSync(agyMcp).isFile() && !lstatSync(agyMcp).isSymbolicLink(), "agy/mcp_config.json must be preserved by setup-skills");
+
+    // 2. upgradeMcp (sync) runs second — rescues both into canonical, then replaces with symlinks
+    upgradeMcp({ templateRoot: TEMPLATE_ROOT, repoDir: ws });
+
+    const canonical = JSON.parse(readFileSync(canonicalPath, "utf8"));
+    assert.ok(canonical.mcpServers.root_custom, "root_custom server should be rescued into canonical");
+    assert.ok(canonical.mcpServers.agy_custom, "agy_custom server should be rescued into canonical");
+    assert.ok(lstatSync(rcMcp).isSymbolicLink(), ".mcp.json should be replaced with symlink after rescue");
+    assert.equal(readlinkSync(rcMcp), ".agents/mcp.json");
+    assert.ok(lstatSync(agyMcp).isSymbolicLink(), "agy/mcp_config.json should be replaced with symlink after rescue");
+    assert.equal(readlinkSync(agyMcp), "../../mcp.json");
   });
 });

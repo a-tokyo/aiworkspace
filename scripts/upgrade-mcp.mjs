@@ -13,6 +13,7 @@ import { execFileSync } from "node:child_process";
 import {
   REPO_DIR, readMcpJson, isImportableMcpFile, ensureDir, safeSymlink,
   isSymlink, isFile, MCP_TEMPLATE_REL_PATHS,
+  ANTIGRAVITY_MANIFEST_REL_PATH, ANTIGRAVITY_MCP_REL_PATH, ensureAntigravityManifest,
   collectMcpPlaceholders, hasMcpPlaceholder, mcpLoadEnvRel, isMcpLoadEnvWrapped,
   extractEnvKeyMaps, parseOnlyVarsFromWrappedArgs, serverKind,
 } from "./lib.mjs";
@@ -303,11 +304,13 @@ function collectUserServers(workspace, rootConfig) {
     // .cursor/mcp.json is *always* a generated twin now (like .vscode/mcp.json), never
     // read back here — its content is toCursorServers(merged), not user-authored.
     importServersFromFile(join(rootConfig, ".mcp.json"), rootConfig, servers, { onlyMissing: true });
+    importServersFromFile(join(rootConfig, ANTIGRAVITY_MCP_REL_PATH), rootConfig, servers, { onlyMissing: true });
   } else {
     importServersFromFile(join(workspace, ".agents", "mcp.json"), rootConfig, servers);
     importServersFromFile(join(workspace, ".mcp.json"), rootConfig, servers);
     importServersFromFile(join(workspace, ".cursor", "mcp.json"), rootConfig, servers);
     importServersFromFile(join(rootConfig, ".mcp.json"), rootConfig, servers);
+    importServersFromFile(join(rootConfig, ANTIGRAVITY_MCP_REL_PATH), rootConfig, servers);
     importServersFromFile(join(rootConfig, ".cursor", "mcp.json"), rootConfig, servers);
     const vscodeMcp = join(rootConfig, ".vscode", "mcp.json");
     importServersFromFile(vscodeMcp, rootConfig, servers);
@@ -644,6 +647,19 @@ export function upgradeMcp({ templateRoot, repoDir = REPO_DIR }) {
   }
 
   ensureMcpEntryLink(".agents/mcp.json", mcpRootSymlink, ".agents/mcp.json", rel, changedPaths);
+
+  const agyManifest = join(rootConfig, ANTIGRAVITY_MANIFEST_REL_PATH);
+  if (ensureAntigravityManifest(rootConfig)) {
+    changedPaths.push(rel(agyManifest));
+    console.log(`  ✓ ${rel(agyManifest)}`);
+  }
+  ensureMcpEntryLink(
+    "../../mcp.json",
+    join(rootConfig, ANTIGRAVITY_MCP_REL_PATH),
+    "../../mcp.json",
+    rel,
+    changedPaths,
+  );
 
   ensureDir(join(rootConfig, ".cursor"));
   // Migration from the old symlink-to-canonical scheme: writeFileSync follows symlinks, so

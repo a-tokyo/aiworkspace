@@ -1,6 +1,6 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, mkdirSync, writeFileSync, lstatSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, writeFileSync, lstatSync, readlinkSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -168,6 +168,10 @@ describe("aiworkspace init", () => {
     assert.ok(existsSync(mcp), "canonical mcp.json should be included");
     assert.ok(readFileSync(mcp, "utf8").includes("context7"), "mcp.json should define context7");
     assert.ok(lstatSync(join(rc, ".mcp.json")).isSymbolicLink(), ".mcp.json should be a symlink");
+    assert.equal(readlinkSync(join(rc, ".mcp.json")), ".agents/mcp.json");
+    const agyMcp = join(rc, ".agents", "plugins", "agy", "mcp_config.json");
+    assert.ok(lstatSync(agyMcp).isSymbolicLink(), "Antigravity mcp_config.json should be a symlink");
+    assert.equal(readlinkSync(agyMcp), "../../mcp.json");
     assert.ok(!lstatSync(join(rc, ".cursor", "mcp.json")).isSymbolicLink(), ".cursor/mcp.json should be a generated twin, not a symlink");
     assert.ok(existsSync(join(rc, ".codex", "config.toml")), "codex twin should be included");
     assert.ok(existsSync(join(rc, ".vscode", "mcp.json")), "vscode twin should be included");
@@ -301,6 +305,24 @@ describe("aiworkspace init from an installed package", () => {
     assert.ok(stderr.includes("initial commit skipped"), `expected a skipped-commit warning, got:\n${stderr}`);
     const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: join(cwd, "workspace") });
     assert.notEqual(head.status, 0, "nothing should have been committed");
+  });
+
+  it("heals symlinks stripped by npm pack on init --no-install", () => {
+    tmp = makeTmpDir();
+    const { initScript } = buildFakeInstalledPackage(tmp.dir, { stripSymlinks: true });
+    const cwd = targetRoot();
+
+    const { exitCode } = runScript(initScript, ["init", "--no-install"], { cwd });
+    assert.equal(exitCode, 0);
+
+    const rc = join(cwd, "workspace", "root-config");
+    assert.ok(lstatSync(join(rc, "CLAUDE.md")).isSymbolicLink(), "CLAUDE.md should be healed as a symlink");
+    assert.equal(readlinkSync(join(rc, "CLAUDE.md")), "AGENTS.md");
+    assert.ok(lstatSync(join(rc, ".mcp.json")).isSymbolicLink(), ".mcp.json should be healed as a symlink");
+    assert.equal(readlinkSync(join(rc, ".mcp.json")), ".agents/mcp.json");
+    const agyMcp = join(rc, ".agents", "plugins", "agy", "mcp_config.json");
+    assert.ok(lstatSync(agyMcp).isSymbolicLink(), "Antigravity mcp_config.json should be healed as a symlink");
+    assert.equal(readlinkSync(agyMcp), "../../mcp.json");
   });
 
   it("this package ships .gitignore and no .npmignore", () => {

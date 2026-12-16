@@ -27,12 +27,12 @@
  */
 
 import { existsSync, readdirSync, readFileSync, readlinkSync, unlinkSync, rmSync } from "node:fs";
-import { join, resolve, relative, dirname, basename, sep } from "node:path";
+import { join, resolve, relative, dirname, basename } from "node:path";
 import {
   REPO_DIR, WORKSPACE, ROOT_CONFIG, CANONICAL_SKILLS,
   MIRROR_SKIP, SKILL_LINK_DIRS, PROJECT_SKILL_SUBDIRS,
-  isSymlink, isRealDir, isFile, isAiworkspaceRepo, ensureDir, removeIfEmpty,
-  safeSymlink, gitTrackedChildren, getSkillNames, cleanCliArtifacts,
+  isSymlink, isRealDir, isFile, isAiworkspaceRepo, isPathInsideDir, ensureDir, removeIfEmpty,
+  safeSymlink, ensureRootConfigLinks, gitTrackedChildren, getSkillNames, cleanCliArtifacts,
   validateLockFile, prepareMirroredSettingsMigration,
 } from "../lib.mjs";
 
@@ -69,18 +69,6 @@ function migrateLocalCopyBeforeSymlink(canonicalPath, localPath, fileName) {
 // ── Mirror root-config → parent root ────────────────────────────────────
 
 /**
- * npm publish silently drops symlinks from the packed tarball, so a workspace
- * bootstrapped from the published `aiworkspace` package (rather than a git
- * clone of this repo) never receives root-config/CLAUDE.md. Recreate it here
- * — the same self-healing `upgrade-mcp.mjs` already does for `.mcp.json`.
- */
-function ensureRootConfigClaudeMd() {
-  if (existsSync(join(ROOT_CONFIG, "AGENTS.md"))) {
-    safeSymlink("AGENTS.md", join(ROOT_CONFIG, "CLAUDE.md"), { quiet: isEnsure });
-  }
-}
-
-/**
  * The mirror walks the entries git reports — tracked or merely
  * untracked-but-not-ignored — so the one thing it cannot see is a directory that
  * is empty or holds only ignored files. That directory mirrors as nothing,
@@ -97,7 +85,7 @@ function warnInvisibleDirSkip(srcDir, entry) {
 function mirrorRootConfig() {
   if (!existsSync(ROOT_CONFIG)) { log("  ⚠ No root-config/ directory found"); return; }
 
-  ensureRootConfigClaudeMd();
+  ensureRootConfigLinks(ROOT_CONFIG, { quiet: isEnsure });
 
   const tracked = gitTrackedChildren(ROOT_CONFIG);
 
@@ -434,12 +422,23 @@ function cleanMirroredEntry(entry) {
   if (isSymlink(dest)) { unlinkSync(dest); console.log(`  ✗ Removed ${entry.name}/`); return; }
 
   if (isRealDir(dest)) {
-    for (const l2 of readdirSync(dest)) {
-      const p = join(dest, l2);
-      if (isSymlink(p)) { unlinkSync(p); console.log(`  ✗ Removed ${relative(WORKSPACE, p)}`); }
-    }
-    removeIfEmpty(dest);
+    cleanMirroredDir(join(ROOT_CONFIG, entry.name), dest);
   }
+}
+
+function cleanMirroredDir(srcDir, destDir) {
+  for (const name of readdirSync(destDir)) {
+    const p = join(destDir, name);
+    if (isSymlink(p)) {
+      if (isPathInsideDir(resolve(destDir, readlinkSync(p)), ROOT_CONFIG)) {
+        unlinkSync(p);
+        console.log(`  ✗ Removed ${relative(WORKSPACE, p)}`);
+      }
+    } else if (isRealDir(p) && isRealDir(join(srcDir, name))) {
+      cleanMirroredDir(join(srcDir, name), p);
+    }
+  }
+  removeIfEmpty(destDir);
 }
 
 function cleanOrphanDirs() {
@@ -452,7 +451,7 @@ function cleanOrphanDirs() {
     for (const l2 of readdirSync(dest)) {
       const p = join(dest, l2);
       if (!isSymlink(p)) continue;
-      if (resolve(dest, readlinkSync(p)).startsWith(ROOT_CONFIG + sep)) {
+      if (isPathInsideDir(resolve(dest, readlinkSync(p)), ROOT_CONFIG)) {
         unlinkSync(p);
         console.log(`  ✗ Removed orphan ${relative(WORKSPACE, p)}`);
         cleaned = true;

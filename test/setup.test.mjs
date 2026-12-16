@@ -1,6 +1,6 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, lstatSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, lstatSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTmpDir, buildFakeWorkspace, runScript } from "./helpers.mjs";
@@ -114,6 +114,120 @@ describe("setup-skills", () => {
     const claude = join(tmp.dir, "CLAUDE.md");
     assert.ok(lstatSync(claude).isSymbolicLink(), "CLAUDE.md should still mirror to parent root");
     assert.equal(readlinkSync(claude), "AGENTS.md");
+  });
+
+  it("self-heals missing .mcp.json and Antigravity plugin links when canonical mcp.json exists", () => {
+    tmp = makeTmpDir();
+    const { ws } = buildFakeWorkspace(tmp.dir, { withSkill: "demo" });
+    const rc = join(ws, "root-config");
+    writeFileSync(join(rc, ".agents", "mcp.json"), '{"mcpServers":{"context7":{}}}\n');
+
+    runScript(setupScript(ws), ["--ensure"], { cwd: ws });
+
+    const rcMcp = join(rc, ".mcp.json");
+    assert.ok(lstatSync(rcMcp).isSymbolicLink(), "root-config/.mcp.json should be recreated as a symlink");
+    assert.equal(readlinkSync(rcMcp), ".agents/mcp.json");
+
+    const rcManifest = join(rc, ".agents", "plugins", "agy", ".antigravity-plugin", "plugin.json");
+    assert.ok(existsSync(rcManifest), "Antigravity plugin.json should be scaffolded");
+    const manifest = JSON.parse(readFileSync(rcManifest, "utf8"));
+    assert.equal(manifest.name, "agy");
+
+    const rcAgyMcp = join(rc, ".agents", "plugins", "agy", "mcp_config.json");
+    assert.ok(lstatSync(rcAgyMcp).isSymbolicLink(), "Antigravity mcp_config.json should be a symlink");
+    assert.equal(readlinkSync(rcAgyMcp), "../../mcp.json");
+  });
+
+  it("mirrors Antigravity plugin mcp_config.json to parent root resolving to canonical", () => {
+    tmp = makeTmpDir();
+    const { ws } = buildFakeWorkspace(tmp.dir, { withSkill: "demo" });
+    const rc = join(ws, "root-config");
+    const canonical = join(rc, ".agents", "mcp.json");
+    writeFileSync(canonical, '{"mcpServers":{"context7":{}}}\n');
+
+    runScript(setupScript(ws), ["--ensure"], { cwd: ws });
+
+    const parentAgyMcp = join(tmp.dir, ".agents", "plugins", "agy", "mcp_config.json");
+    assert.ok(existsSync(parentAgyMcp), "parent-root .agents/plugins/agy/mcp_config.json should exist");
+    assert.equal(realpathSync(parentAgyMcp), realpathSync(canonical));
+  });
+
+  it("replaces a plain-text symlink stub at Antigravity mcp_config.json with a real symlink", () => {
+    tmp = makeTmpDir();
+    const { ws } = buildFakeWorkspace(tmp.dir, { withSkill: "demo" });
+    const rc = join(ws, "root-config");
+    writeFileSync(join(rc, ".agents", "mcp.json"), '{"mcpServers":{"context7":{}}}\n');
+    const agyMcp = join(rc, ".agents", "plugins", "agy", "mcp_config.json");
+    mkdirSync(dirname(agyMcp), { recursive: true });
+    writeFileSync(agyMcp, "../../mcp.json");
+
+    runScript(setupScript(ws), ["--ensure"], { cwd: ws });
+
+    assert.ok(lstatSync(agyMcp).isSymbolicLink(), "plain-text stub should be replaced with a symlink");
+    assert.equal(readlinkSync(agyMcp), "../../mcp.json");
+  });
+
+  it("preserves hand-written regular MCP JSON files at .mcp.json and Antigravity mcp_config.json", () => {
+    tmp = makeTmpDir();
+    const { ws } = buildFakeWorkspace(tmp.dir, { withSkill: "demo" });
+    const rc = join(ws, "root-config");
+    writeFileSync(join(rc, ".agents", "mcp.json"), '{"mcpServers":{"context7":{}}}\n');
+    const rcMcp = join(rc, ".mcp.json");
+    const agyMcp = join(rc, ".agents", "plugins", "agy", "mcp_config.json");
+    mkdirSync(dirname(agyMcp), { recursive: true });
+    const rootMcpBody = '{"mcpServers":{"root_only":{"type":"stdio","command":"npx"}}}\n';
+    const agyMcpBody = '{"mcpServers":{"agy_only":{"type":"stdio","command":"npx"}}}\n';
+    writeFileSync(rcMcp, rootMcpBody);
+    writeFileSync(agyMcp, agyMcpBody);
+
+    runScript(setupScript(ws), ["--ensure"], { cwd: ws });
+
+    assert.ok(lstatSync(rcMcp).isFile() && !lstatSync(rcMcp).isSymbolicLink(), "hand-written .mcp.json must stay a regular file");
+    assert.equal(readFileSync(rcMcp, "utf8"), rootMcpBody);
+    assert.ok(lstatSync(agyMcp).isFile() && !lstatSync(agyMcp).isSymbolicLink(), "hand-written Antigravity mcp_config.json must stay a regular file");
+    assert.equal(readFileSync(agyMcp, "utf8"), agyMcpBody);
+  });
+
+  it("preserves UTF-8 BOM-prefixed hand-written MCP JSON files at .mcp.json and Antigravity mcp_config.json", () => {
+    tmp = makeTmpDir();
+    const { ws } = buildFakeWorkspace(tmp.dir, { withSkill: "demo" });
+    const rc = join(ws, "root-config");
+    writeFileSync(join(rc, ".agents", "mcp.json"), '{"mcpServers":{"context7":{}}}\n');
+    const rcMcp = join(rc, ".mcp.json");
+    const agyMcp = join(rc, ".agents", "plugins", "agy", "mcp_config.json");
+    mkdirSync(dirname(agyMcp), { recursive: true });
+    const rootMcpBody = '\uFEFF{"mcpServers":{"root_bom":{"type":"stdio","command":"npx"}}}\n';
+    const agyMcpBody = '\uFEFF{"mcpServers":{"agy_bom":{"type":"stdio","command":"npx"}}}\n';
+    writeFileSync(rcMcp, rootMcpBody);
+    writeFileSync(agyMcp, agyMcpBody);
+
+    runScript(setupScript(ws), ["--ensure"], { cwd: ws });
+
+    assert.ok(lstatSync(rcMcp).isFile() && !lstatSync(rcMcp).isSymbolicLink(), "BOM-prefixed .mcp.json must stay a regular file");
+    assert.equal(readFileSync(rcMcp, "utf8"), rootMcpBody);
+    assert.ok(lstatSync(agyMcp).isFile() && !lstatSync(agyMcp).isSymbolicLink(), "BOM-prefixed Antigravity mcp_config.json must stay a regular file");
+    assert.equal(readFileSync(agyMcp, "utf8"), agyMcpBody);
+  });
+
+  it("preserves user-owned sibling plugins in pre-existing real .agents/plugins across setup and --clean", () => {
+    tmp = makeTmpDir();
+    const { ws } = buildFakeWorkspace(tmp.dir, { withSkill: "demo" });
+    const rc = join(ws, "root-config");
+    writeFileSync(join(rc, ".agents", "mcp.json"), '{"mcpServers":{"context7":{}}}\n');
+
+    const userPlugin = join(tmp.dir, ".agents", "plugins", "my-plugin");
+    mkdirSync(userPlugin, { recursive: true });
+    writeFileSync(join(userPlugin, "notes.txt"), "keep me\n");
+
+    runScript(setupScript(ws), [], { cwd: ws });
+
+    assert.ok(existsSync(join(userPlugin, "notes.txt")), "user plugin must survive setup");
+    assert.ok(lstatSync(join(tmp.dir, ".agents", "plugins", "agy")).isSymbolicLink(), "agy plugin should be symlinked inside merged plugins/");
+
+    runScript(setupScript(ws), ["--clean"], { cwd: ws });
+
+    assert.ok(!existsSync(join(tmp.dir, ".agents", "plugins", "agy")), "--clean must remove aiworkspace-owned agy link");
+    assert.ok(existsSync(join(userPlugin, "notes.txt")), "--clean must preserve user-owned sibling plugin");
   });
 
   it("mirrors MCP configs to parent root", () => {

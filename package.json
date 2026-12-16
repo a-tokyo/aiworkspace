@@ -1,7 +1,7 @@
 {
   "name": "aiworkspace",
   "version": "0.4.15",
-  "description": "Set up and manage AI agent skills and configs for Cursor, Claude Code, Codex and more across multi-repo workspaces",
+  "description": "Set up and manage AI agent skills and configs for Cursor, Claude Code, Codex, Antigravity and more across multi-repo workspaces",
   "license": "Apache-2.0",
   "type": "module",
   "author": {

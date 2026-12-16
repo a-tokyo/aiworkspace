@@ -55,16 +55,17 @@ MCP servers give agents shared tools. The workspace ships with:
 These are defined once and shared across tools, the same way `AGENTS.md` and skills are. The canonical config is `.agents/mcp.json`, written with bare `${VAR}` placeholders — the syntax Claude Code resolves natively. Claude Code symlinks straight to it. Cursor requires `${env:VAR}` instead (its own MCP client's requirement, incompatible with Claude Code's), and Codex (TOML) and VS Code (a different JSON schema) can't share the file at all — so Cursor, Codex, and VS Code all get derived twins regenerated from canonical on `npm run sync`.
 
 ```
-.agents/mcp.json            canonical config (JSON, bare ${VAR})
-.mcp.json        -> .agents/mcp.json      Claude Code
-.cursor/mcp.json             Cursor (JSON twin, sync-derived, ${env:VAR})
-.codex/config.toml           Codex (TOML twin, sync-derived)
-.vscode/mcp.json             VS Code and Copilot (JSON twin, sync-derived)
+.agents/mcp.json                              canonical config (JSON, bare ${VAR})
+.mcp.json                        -> .agents/mcp.json   Claude Code
+.agents/plugins/agy/mcp_config.json -> ../../mcp.json  Antigravity (+ .antigravity-plugin/plugin.json)
+.cursor/mcp.json                              Cursor (JSON twin, sync-derived, ${env:VAR})
+.codex/config.toml                            Codex (TOML twin, sync-derived)
+.vscode/mcp.json                              VS Code and Copilot (JSON twin, sync-derived)
 ```
 
 To add or change a server, edit `.agents/mcp.json` using bare `${VAR}` for any secret placeholder. `npm run sync` refreshes the Cursor, Codex, and VS Code twins from canonical automatically.
 
-All tool configs are mirrored for every developer — Cursor, Claude Code, Codex, and VS Code. There is no opt-out; unused configs are inert. To override workspace-wide MCP for one repo, use `<project>/.cursor/mcp.json` (nearest-wins).
+All tool configs are mirrored for every developer — Cursor, Claude Code, Codex, VS Code, and Antigravity. There is no opt-out; unused configs are inert. To override workspace-wide MCP for one repo, use `<project>/.cursor/mcp.json` (nearest-wins).
 
 `npm run sync` refreshes bundled servers from the aiworkspace template when they are missing from canonical, and preserves servers you added that are not in the template. If canonical already defines **`context7`**, sync leaves it unchanged (any transport or URL) — customize it there. For other bundled defaults, use per-project MCP (`<project>/.cursor/mcp.json`, nearest-wins).
 
@@ -83,6 +84,7 @@ Secret-bearing MCP servers load tokens from **`.env.local`** at the parent works
 | **HTTP Bearer**, Claude Code | canonical's bare `${VAR}` resolves from the real process environment at connection time — no `.env.local` auto-load. Needs the one-time env load below just like Cursor. |
 | **HTTP Bearer**, VS Code | twin gets `envFile` — reads `.env.local` directly |
 | **HTTP Bearer**, Cursor | twin gets `${env:VAR}`; resolves from the real process environment at startup, not `envFile` — needs the one-time env load below |
+| **HTTP Bearer**, Antigravity | workspace plugins pass `${VAR}` in HTTP headers literally — use OAuth HTTP servers, stdio, or personal `~/.gemini/config/mcp_config.json` |
 
 **Setup (each developer, once):**
 
