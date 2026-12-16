@@ -209,6 +209,50 @@ describe("setup-skills", () => {
     assert.equal(readFileSync(agyMcp, "utf8"), agyMcpBody);
   });
 
+  it("preserves malformed hand-written MCP JSON files with a warning instead of deleting them", () => {
+    tmp = makeTmpDir();
+    const { ws } = buildFakeWorkspace(tmp.dir, { withSkill: "demo" });
+    const rc = join(ws, "root-config");
+    writeFileSync(join(rc, ".agents", "mcp.json"), '{"mcpServers":{"context7":{}}}\n');
+    const rcMcp = join(rc, ".mcp.json");
+    const agyMcp = join(rc, ".agents", "plugins", "agy", "mcp_config.json");
+    mkdirSync(dirname(agyMcp), { recursive: true });
+    const malformed = '{"mcpServers":{"broken":{"type":"stdio","command":"npx",}}}\n';
+    writeFileSync(rcMcp, malformed);
+    writeFileSync(agyMcp, malformed);
+
+    const res = runScript(setupScript(ws), ["--ensure"], { cwd: ws });
+
+    assert.ok(lstatSync(rcMcp).isFile() && !lstatSync(rcMcp).isSymbolicLink(), "malformed .mcp.json must be preserved");
+    assert.equal(readFileSync(rcMcp, "utf8"), malformed);
+    assert.ok(lstatSync(agyMcp).isFile() && !lstatSync(agyMcp).isSymbolicLink(), "malformed Antigravity mcp_config.json must be preserved");
+    assert.equal(readFileSync(agyMcp, "utf8"), malformed);
+    assert.match(res.stderr, /\.mcp\.json is not valid MCP JSON — preserving/);
+    assert.match(res.stderr, /mcp_config\.json is not valid MCP JSON — preserving/);
+  });
+
+  it("preserves valid external MCP symlinks at .mcp.json and Antigravity mcp_config.json", () => {
+    tmp = makeTmpDir();
+    const { ws } = buildFakeWorkspace(tmp.dir, { withSkill: "demo" });
+    const rc = join(ws, "root-config");
+    writeFileSync(join(rc, ".agents", "mcp.json"), '{"mcpServers":{"context7":{}}}\n');
+    const extMcp = join(tmp.dir, "shared-external-mcp.json");
+    const extBody = '{"mcpServers":{"ext":{"type":"stdio","command":"npx"}}}\n';
+    writeFileSync(extMcp, extBody);
+    const rcMcp = join(rc, ".mcp.json");
+    const agyMcp = join(rc, ".agents", "plugins", "agy", "mcp_config.json");
+    mkdirSync(dirname(agyMcp), { recursive: true });
+    symlinkSync(extMcp, rcMcp);
+    symlinkSync(extMcp, agyMcp);
+
+    runScript(setupScript(ws), ["--ensure"], { cwd: ws });
+
+    assert.ok(lstatSync(rcMcp).isSymbolicLink());
+    assert.equal(readlinkSync(rcMcp), extMcp, "external .mcp.json symlink must be preserved");
+    assert.ok(lstatSync(agyMcp).isSymbolicLink());
+    assert.equal(readlinkSync(agyMcp), extMcp, "external Antigravity mcp_config.json symlink must be preserved");
+  });
+
   it("preserves user-owned sibling plugins in pre-existing real .agents/plugins across setup and --clean", () => {
     tmp = makeTmpDir();
     const { ws } = buildFakeWorkspace(tmp.dir, { withSkill: "demo" });

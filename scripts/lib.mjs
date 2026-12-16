@@ -582,13 +582,39 @@ export function ensureAntigravityManifest(rootConfig = ROOT_CONFIG) {
   return true;
 }
 
+/** True when `filePath` is a Windows git-checkout plain-text symlink stub for `target`. */
+function isCheckoutSymlinkStub(filePath, target) {
+  try {
+    const text = readFileSync(filePath, "utf8").replace(/^\uFEFF/, "").trim();
+    return text === target || text === target.replaceAll("/", "\\");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ensure `linkPath` symlinks to canonical `target`, preserving valid external
+ * MCP symlinks and non-stub regular files (including malformed JSON, with a
+ * warning) so `upgradeMcp` can import them or the user can repair them.
+ */
+function ensureCanonicalMcpLink(target, linkPath, rootConfig, { quiet = false } = {}) {
+  if (isImportableMcpFile(linkPath, rootConfig) && !(isFile(linkPath) && isCheckoutSymlinkStub(linkPath, target))) {
+    if (!readMcpJson(linkPath)) {
+      console.warn(`  ⚠ ${relative(rootConfig, linkPath)} is not valid MCP JSON — preserving`);
+    }
+    return;
+  }
+  safeSymlink(target, linkPath, { replace: true, quiet });
+}
+
 /**
  * Self-heal root-config symlinks stripped by `npm publish` (CLAUDE.md, .mcp.json,
  * and Antigravity's plugin mcp_config.json) and scaffold the Antigravity manifest
  * for upgraded consumers whose root-config/ predates it.
  *
- * Skips replacing a regular file that parses as valid MCP JSON so hand-written
- * entries survive until `npm run sync` / `upgradeMcp` rescues them into canonical.
+ * Preserves external MCP symlinks and regular files other than known git-checkout
+ * symlink stubs so hand-written or repairable configs survive until `upgradeMcp`
+ * rescues them or the user fixes them.
  *
  * shortcut: Antigravity shares canonical mcp.json via symlink; upgrade to a
  * generated twin if Antigravity Desktop App needs explicit cwd on wrapped stdio.
@@ -598,15 +624,9 @@ export function ensureRootConfigLinks(rootConfig = ROOT_CONFIG, { quiet = false 
     safeSymlink("AGENTS.md", join(rootConfig, "CLAUDE.md"), { quiet });
   }
   if (existsSync(join(rootConfig, ".agents", "mcp.json"))) {
-    const mcpLink = join(rootConfig, ".mcp.json");
-    if (!(isFile(mcpLink) && readMcpJson(mcpLink))) {
-      safeSymlink(".agents/mcp.json", mcpLink, { replace: true, quiet });
-    }
+    ensureCanonicalMcpLink(".agents/mcp.json", join(rootConfig, ".mcp.json"), rootConfig, { quiet });
     ensureAntigravityManifest(rootConfig);
-    const agyMcpLink = join(rootConfig, ANTIGRAVITY_MCP_REL_PATH);
-    if (!(isFile(agyMcpLink) && readMcpJson(agyMcpLink))) {
-      safeSymlink("../../mcp.json", agyMcpLink, { replace: true, quiet });
-    }
+    ensureCanonicalMcpLink("../../mcp.json", join(rootConfig, ANTIGRAVITY_MCP_REL_PATH), rootConfig, { quiet });
   }
 }
 
