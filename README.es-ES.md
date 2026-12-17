@@ -1,6 +1,6 @@
 # AI Workspace
 
-Gestiona habilidades de agentes de IA, configuraciones y automatizaciones compartidas en espacios de trabajo multi-repo. Funciona con Cursor, Claude Code, Codex, Amp y más de 40 herramientas de codificación con IA.
+Gestiona habilidades de agentes de IA, configuraciones y automatizaciones compartidas en espacios de trabajo multi-repo. Funciona con Cursor, Claude Code, Codex, Antigravity, Amp y más de 40 herramientas de codificación con IA.
 
 <a href="https://npmjs.com/package/aiworkspace">
   <img src="https://img.shields.io/npm/v/aiworkspace.svg" alt="npm version" />
@@ -97,6 +97,7 @@ Los servidores MCP otorgan herramientas compartidas a los agentes. Defínelos un
 |------|--------|-----|
 | `.agents/mcp.json` | — | canónico, edita este |
 | `.mcp.json` | Claude Code | symlink |
+| `.agents/plugins/agy/mcp_config.json` | Antigravity | symlink (+ `.antigravity-plugin/plugin.json`) |
 | `.cursor/mcp.json` | Cursor | generado en la sincronización |
 | `.vscode/mcp.json` | VS Code / Copilot | generado en la sincronización |
 | `.codex/config.toml` | Codex | generado en la sincronización |
@@ -118,7 +119,7 @@ cp .env.example .env.local     # luego rellena los tokens y reinicia tu editor
 npm run mcp:check-secrets      # verifica que los tokens estén presentes
 ```
 
-Los servidores Stdio que utilizan `${VAR}` se envuelven automáticamente para cargar `.env.local`. Consulta [setup.md §4.1](setup.md#41-mcp-secrets) para servidores HTTP Bearer en Cursor y OAuth sign-in para Codex.
+Los servidores Stdio que utilizan `${VAR}` se envuelven automáticamente para cargar `.env.local`. Consulta [setup.md §4.1](setup.md#41-mcp-secrets) para los matices de servidores HTTP Bearer (carga de entorno en Cursor y Claude Code; literal en plugins de workspace de Antigravity) y OAuth sign-in para Codex.
 
 **Nomenclatura de variables de entorno.** Si cargas `.env.local` en tu shell (vía `npm run mcp:install-shell` o un `source` manual en `~/.zshrc`), esas claves pasan a formar parte de tu entorno de inicio de sesión. Se recomienda usar un prefijo específico del workspace en los nombres de los secretos en `.env.example` y `mcp.json` (ej. `ACME_SONAR_TOKEN` en lugar de `SONAR_TOKEN`) para evitar colisiones con otras herramientas o proyectos. Los secretos exclusivos de Stdio que permanecen dentro del cargador de entorno de MCP están menos expuestos, pero un prefijo consistente mantiene alineadas las configuraciones Bearer y stdio. Para evitar por completo el perfil de inicio de sesión, consulta [setup.md §4.1](setup.md#41-mcp-secrets) (lanzamiento desde terminal).
 

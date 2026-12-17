@@ -11,8 +11,9 @@ import { join, dirname, resolve, relative } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import {
-  REPO_DIR, readMcpJson, isImportableMcpFile, ensureDir, safeSymlink,
+  REPO_DIR, readMcpJson, isImportableMcpFile, isCheckoutSymlinkStub, ensureDir, safeSymlink,
   isSymlink, isFile, MCP_TEMPLATE_REL_PATHS,
+  ANTIGRAVITY_MANIFEST_REL_PATH, ANTIGRAVITY_MCP_REL_PATH, ensureAntigravityManifest,
   collectMcpPlaceholders, hasMcpPlaceholder, mcpLoadEnvRel, isMcpLoadEnvWrapped,
   extractEnvKeyMaps, parseOnlyVarsFromWrappedArgs, serverKind,
 } from "./lib.mjs";
@@ -303,11 +304,13 @@ function collectUserServers(workspace, rootConfig) {
     // .cursor/mcp.json is *always* a generated twin now (like .vscode/mcp.json), never
     // read back here — its content is toCursorServers(merged), not user-authored.
     importServersFromFile(join(rootConfig, ".mcp.json"), rootConfig, servers, { onlyMissing: true });
+    importServersFromFile(join(rootConfig, ANTIGRAVITY_MCP_REL_PATH), rootConfig, servers, { onlyMissing: true });
   } else {
     importServersFromFile(join(workspace, ".agents", "mcp.json"), rootConfig, servers);
     importServersFromFile(join(workspace, ".mcp.json"), rootConfig, servers);
     importServersFromFile(join(workspace, ".cursor", "mcp.json"), rootConfig, servers);
     importServersFromFile(join(rootConfig, ".mcp.json"), rootConfig, servers);
+    importServersFromFile(join(rootConfig, ANTIGRAVITY_MCP_REL_PATH), rootConfig, servers);
     importServersFromFile(join(rootConfig, ".cursor", "mcp.json"), rootConfig, servers);
     const vscodeMcp = join(rootConfig, ".vscode", "mcp.json");
     importServersFromFile(vscodeMcp, rootConfig, servers);
@@ -568,7 +571,15 @@ function emitCodexToml(merged, existingToml = "") {
 }
 
 /** Create MCP entry symlink; copy-fallback on Windows but only stage real symlinks. */
-function ensureMcpEntryLink(target, linkPath, label, rel, changedPaths) {
+function ensureMcpEntryLink(target, linkPath, label, rootConfig, rel, changedPaths) {
+  if (
+    isImportableMcpFile(linkPath, rootConfig) &&
+    !(isFile(linkPath) && isCheckoutSymlinkStub(linkPath, target)) &&
+    !readMcpJson(linkPath)
+  ) {
+    console.warn(`  ⚠ ${rel(linkPath)} could not be parsed as MCP JSON — preserving (fix or remove it before syncing)`);
+    return;
+  }
   if (!safeSymlink(target, linkPath, { replace: true, quiet: true })) return;
   const pathRel = rel(linkPath);
   if (isSymlink(linkPath)) {
@@ -643,7 +654,21 @@ export function upgradeMcp({ templateRoot, repoDir = REPO_DIR }) {
     console.log(`  ✓ ${rel(canonical)}`);
   }
 
-  ensureMcpEntryLink(".agents/mcp.json", mcpRootSymlink, ".agents/mcp.json", rel, changedPaths);
+  ensureMcpEntryLink(".agents/mcp.json", mcpRootSymlink, ".agents/mcp.json", rootConfig, rel, changedPaths);
+
+  const agyManifest = join(rootConfig, ANTIGRAVITY_MANIFEST_REL_PATH);
+  if (ensureAntigravityManifest(rootConfig)) {
+    changedPaths.push(rel(agyManifest));
+    console.log(`  ✓ ${rel(agyManifest)}`);
+  }
+  ensureMcpEntryLink(
+    "../../mcp.json",
+    join(rootConfig, ANTIGRAVITY_MCP_REL_PATH),
+    "../../mcp.json",
+    rootConfig,
+    rel,
+    changedPaths,
+  );
 
   ensureDir(join(rootConfig, ".cursor"));
   // Migration from the old symlink-to-canonical scheme: writeFileSync follows symlinks, so

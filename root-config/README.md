@@ -20,6 +20,7 @@ root-config/
 ├── .mcp.json           # Symlink to .agents/mcp.json (Claude Code MCP entry point)
 ├── .agents/
 │   ├── mcp.json        # Canonical MCP server definitions
+│   ├── plugins/agy/    # Antigravity workspace plugin (.antigravity-plugin/plugin.json + mcp_config.json → ../../mcp.json)
 │   └── skills/         # Shared AI agent skills (workspace-wide)
 ├── .cursor/
 │   ├── mcp.json        # Generated twin of ../.agents/mcp.json, ${env:VAR} syntax (Cursor MCP)
@@ -41,13 +42,13 @@ root-config/
 
 Everyone shares **MCP definitions** (`.agents/mcp.json`) and **agent instructions** (`AGENTS.md`). Tool-specific settings split differently:
 
-| Concern | Claude | Cursor | VS Code | Codex |
-|---------|--------|--------|---------|-------|
-| MCP definitions | Symlinked `.mcp.json` | Generated `.cursor/mcp.json` | Generated `.vscode/mcp.json` | Generated `[mcp_servers.*]` in `config.toml` |
-| Team tool settings | `settings.json` | `.cursor/settings.json`, `.cursor/rules/` | `.vscode/settings.json`, `extensions.json` | Preamble in `config.toml`, `.codex/rules/` |
-| Personal overrides | `settings.local.json` (copy from example) | Cursor User settings + Settings → MCP | User `settings.json` + MCP UI | `~/.codex/config.toml` + `codex mcp login` |
-| MCP on/off per user | `enabledMcpjsonServers` in local file | Settings → MCP | MCP extension UI | OAuth login state per machine |
-| Secrets | `.env.local` at parent root (+ Bearer env-load step for HTTP MCP) | Same (+ Bearer env-load step) | `envFile` on MCP twin | `bearer_token_env_var` / user config |
+| Concern | Claude | Cursor | VS Code | Codex | Antigravity |
+|---------|--------|--------|---------|-------|-------------|
+| MCP definitions | Symlinked `.mcp.json` | Generated `.cursor/mcp.json` | Generated `.vscode/mcp.json` | Generated `[mcp_servers.*]` in `config.toml` | Symlinked `.agents/plugins/agy/mcp_config.json` (+ `.antigravity-plugin/plugin.json`) |
+| Team tool settings | `settings.json` | `.cursor/settings.json`, `.cursor/rules/` | `.vscode/settings.json`, `extensions.json` | Preamble in `config.toml`, `.codex/rules/` | `.agents/plugins/agy/.antigravity-plugin/plugin.json` |
+| Personal overrides | `settings.local.json` (copy from example) | Cursor User settings + Settings → MCP | User `settings.json` + MCP UI | `~/.codex/config.toml` + `codex mcp login` | `~/.gemini/config/mcp_config.json` |
+| MCP on/off per user | `enabledMcpjsonServers` in local file | Settings → MCP | MCP extension UI | OAuth login state per machine | Plugins Manager / personal config |
+| Secrets | `.env.local` at parent root (+ Bearer env-load step for HTTP MCP) | Same (+ Bearer env-load step) | `envFile` on MCP twin | `bearer_token_env_var` / user config | Stdio via `.env.local` / OAuth HTTP; Bearer `${VAR}` headers pass literally (use `~/.gemini/config/mcp_config.json`) |
 
 **Sync never overwrites:** `.claude/settings.local.json`, editor user settings, or `~/.codex/config.toml`.
 
@@ -87,6 +88,8 @@ Add files and directories as needed — the mirror picks them up automatically.
 | Path | Purpose |
 |------|---------|
 | `.agents/mcp.json` | Canonical MCP server definitions (shared across tools) |
+| `.agents/plugins/agy/.antigravity-plugin/plugin.json` | Antigravity workspace plugin manifest |
+| `.agents/plugins/agy/mcp_config.json` | Symlink to `../../mcp.json` — Antigravity workspace MCP entry point |
 | `.agents/skills/<name>/SKILL.md` | Shared skills, available to all repos via symlinks |
 
 ### MCP (Model Context Protocol)
@@ -96,6 +99,7 @@ Add files and directories as needed — the mirror picks them up automatically.
 | `.agents/mcp.json` | Canonical MCP config (`mcpServers` schema, bare `${VAR}` placeholders) |
 | `.agents/mcp-disabled.json` | Bundled servers this workspace opts out of (optional) |
 | `.mcp.json` | Symlink to `.agents/mcp.json` — Claude Code (resolves bare `${VAR}` natively) |
+| `.agents/plugins/agy/mcp_config.json` | Symlink to `../../mcp.json` — Antigravity workspace plugin (paired with `.antigravity-plugin/plugin.json`) |
 | `.cursor/mcp.json` | Cursor MCP twin (`mcpServers` schema, `${env:VAR}`, regenerated on `npm run sync`) |
 | `.codex/config.toml` | Codex MCP twin (TOML, regenerated on `npm run sync`) |
 | `.vscode/mcp.json` | VS Code MCP twin (`servers` schema, regenerated on `npm run sync`) |
@@ -112,9 +116,9 @@ Disabled servers are left out of canonical and every twin. (The list lives in it
 
 Only `[mcp_servers.*]` tables in `.codex/config.toml` are regenerated; other Codex settings you add to that file are preserved.
 
-**Secrets:** copy `.env.example` to `.env.local` at the parent workspace root, fill tokens, restart the editor. Stdio servers load `.env.local` automatically; **Cursor and Claude Code** users with HTTP Bearer MCP servers also need a one-time env-loading step (both resolve headers from the real process environment, not `.env.local` directly) — see `<workspace-repo>/setup.md` §4.1 (`<workspace-repo>` is this repo's directory name, e.g. `workspace`).
+**Secrets:** copy `.env.example` to `.env.local` at the parent workspace root, fill tokens, restart the editor. Stdio servers load `.env.local` automatically; **Cursor and Claude Code** users with HTTP Bearer MCP servers also need a one-time env-loading step (both resolve headers from the real process environment, not `.env.local` directly); **Antigravity** workspace plugins pass `${VAR}` in HTTP headers literally (prefer OAuth HTTP, stdio, or personal `~/.gemini/config/mcp_config.json`) — see `<workspace-repo>/setup.md` §4.1 (`<workspace-repo>` is this repo's directory name, e.g. `workspace`).
 
-**Mirror all, no opt-out.** Every developer gets all tool configs (Cursor, Claude Code, Codex, VS Code). `npm install` and git hooks recreate them at the parent root — deleting a parent-root `.cursor/` or `.codex/` folder does not opt out; setup will restore it. Unused symlinks/twins are harmless. Per-project overrides still win via nearest-wins (`<project>/.cursor/mcp.json` etc.).
+**Mirror all, no opt-out.** Every developer gets all tool configs (Cursor, Claude Code, Codex, VS Code, Antigravity). `npm install` and git hooks recreate them at the parent root — deleting a parent-root `.cursor/` or `.codex/` folder does not opt out; setup will restore it. Unused symlinks/twins are harmless. Per-project overrides still win via nearest-wins (`<project>/.cursor/mcp.json` etc.).
 
 **Existing workspaces:** `npm run sync` scaffolds missing MCP files and merges template servers (e.g. context7) with any servers you already have — bundled **context7** is left unchanged when your canonical already defines it; other bundled servers refresh from the template. Your own servers (not shipped by aiworkspace) are preserved. Servers that exist only at the parent workspace root are migrated into canonical on sync if they are not already there.
 

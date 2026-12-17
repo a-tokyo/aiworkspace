@@ -50,7 +50,7 @@ gh auth status    # verify
 
 `npm install` mirrors MCP configs from `root-config/` to the parent workspace root automatically. No manual Cursor Settings setup needed.
 
-The workspace ships configs for **all major tools** — Cursor, Claude Code, Codex, and VS Code. Every developer gets all of them; there is no per-tool opt-out. Unused symlinks are harmless. `npm install` and git hooks will recreate parent-root tool dirs if removed.
+The workspace ships configs for **all major tools** — Cursor, Claude Code, Codex, VS Code, and Antigravity. Every developer gets all of them; there is no per-tool opt-out. Unused symlinks are harmless. `npm install` and git hooks will recreate parent-root tool dirs if removed.
 
 The workspace ships with **context7** — up-to-date library and framework documentation (HTTP OAuth — sign in via Settings → MCP).
 
@@ -66,6 +66,7 @@ Configs are symlinked from `root-config/`:
 |-------------|-----------|
 | `.agents/mcp.json` | `workspace/root-config/.agents/mcp.json` (canonical) |
 | `.mcp.json` | `.agents/mcp.json` (Claude Code) |
+| `.agents/plugins/agy/mcp_config.json` | `../../mcp.json` via `workspace/root-config/.agents/plugins/agy/` (Antigravity, paired with `.antigravity-plugin/plugin.json`) |
 | `.cursor/mcp.json` | `workspace/root-config/.cursor/mcp.json` (Cursor twin, `${env:VAR}` syntax) |
 | `.codex/config.toml` | `workspace/root-config/.codex/config.toml` (Codex) |
 | `.vscode/mcp.json` | `workspace/root-config/.vscode/mcp.json` (VS Code) |
@@ -114,6 +115,7 @@ Write canonical `mcp.json` with **bare `${NAME}`** — that's the syntax Claude 
 | **Codex** | `bearer_token_env_var` in `.codex/config.toml` — set the var in your shell |
 | **Cursor** | Twin's `${env:NAME}` reads from the **process environment at Cursor startup** — not from `envFile` (stdio only) |
 | **Claude Code** | Canonical's bare `${NAME}` (via the `.mcp.json` symlink) reads from the **real process environment at connection time** — same requirement as Cursor, just different placeholder syntax; not from `.env.local` directly |
+| **Antigravity** | Workspace plugin passes `${NAME}` in HTTP headers literally — use OAuth HTTP servers, stdio, or personal `~/.gemini/config/mcp_config.json` |
 
 So for **both Cursor and Claude Code**, load Bearer tokens into the process environment before the editor/CLI starts.
 
@@ -230,6 +232,7 @@ If you already have a local copy at the parent root, the first sync seeds or bac
 | **Cursor** | `.cursor/settings.json`, `.cursor/rules/`, `.cursor/mcp.json` | Cursor User settings, MCP enable in Settings → MCP |
 | **VS Code** | `.vscode/settings.json`, `extensions.json`, `mcp.json` | User settings, MCP UI |
 | **Codex** | `config.toml` preamble, `.codex/rules/` | `~/.codex/config.toml`, `codex mcp login` |
+| **Antigravity** | `.agents/plugins/agy/` (`plugin.json` + `mcp_config.json` symlink) | `~/.gemini/config/mcp_config.json` |
 
 ### Third-Party Docs
 

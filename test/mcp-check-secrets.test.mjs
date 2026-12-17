@@ -144,6 +144,7 @@ describe("mcp-check-secrets", () => {
     assert.match(out, /\$\{env:GITHUB_PAT\}/);
     assert.match(out, /mcp:install-shell/);
     assert.match(out, /setup\.md §4\.1/);
+    assert.match(out, /Antigravity/);
   });
 
   it("shell-quotes workspace repo path in install-shell hint", () => {

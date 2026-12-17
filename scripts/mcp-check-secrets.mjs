@@ -40,7 +40,7 @@ function safeBearerDisplay(auth, vars) {
 
 function warnBearerEnvLoading() {
   console.warn(
-    "\nCursor (${env:VAR} twin) and Claude Code (bare ${VAR} in canonical) both resolve HTTP headers from the real process environment at startup — neither reads .env.local directly for headers. VS Code twins use envFile automatically.",
+    "\nCursor (${env:VAR} twin) and Claude Code (bare ${VAR} in canonical) both resolve HTTP headers from the real process environment at startup — neither reads .env.local directly for headers. VS Code twins use envFile automatically. Antigravity workspace plugins pass ${VAR} in HTTP headers literally (use OAuth HTTP servers, stdio, or personal ~/.gemini/config/mcp_config.json).",
   );
   console.warn("Prefer OAuth HTTP servers when available.");
   if (platform() === "win32") {

@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, cpSync, writeFileSync, readFileSync, readdirSync
 import { join, resolve, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { isAiworkspaceRepo } from "../scripts/lib.mjs";
+import { isAiworkspaceRepo, ensureRootConfigLinks } from "../scripts/lib.mjs";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const rootPkg = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8"));
@@ -121,7 +121,8 @@ cpSync(join(PKG_ROOT, "scripts"), join(target, "scripts"), { recursive: true });
 console.log(`  ${G}+${X} scripts/`);
 
 // Root config (AGENTS.md, README.md, bundled skills)
-cpSync(join(PKG_ROOT, "root-config"), join(target, "root-config"), { recursive: true, dereference: false });
+cpSync(join(PKG_ROOT, "root-config"), join(target, "root-config"), { recursive: true, dereference: false, verbatimSymlinks: true });
+ensureRootConfigLinks(join(target, "root-config"), { quiet: true });
 mkdirSync(join(target, "root-config", ".agents", "skills"), { recursive: true });
 writeFileSync(join(target, "root-config", "skills-lock.json"), JSON.stringify({ version: 1, skills: {} }, null, 2) + "\n");
 console.log(`  ${G}+${X} root-config/`);

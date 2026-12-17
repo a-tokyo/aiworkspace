@@ -510,7 +510,7 @@ export function runSkillsCli(subcommand, args, { cwd = REPO_DIR } = {}) {
  */
 export function readMcpJson(path) {
   try {
-    const raw = readFileSync(path, "utf8");
+    const raw = readFileSync(path, "utf8").replace(/^\uFEFF/, "");
     const data = JSON.parse(raw);
     const isValidObj = (v) => v && typeof v === "object" && !Array.isArray(v);
     if (isValidObj(data.mcpServers)) return { mcpServers: data.mcpServers, schema: "mcpServers" };
@@ -519,6 +519,19 @@ export function readMcpJson(path) {
   } catch {
     return null;
   }
+}
+
+/** True when targetPath equals dirPath or is nested inside it (normalizes trailing sep; case-insensitive on Windows). */
+export function isPathInsideDir(targetPath, dirPath) {
+  const target = resolve(targetPath);
+  const dir = resolve(dirPath);
+  const dirNorm = dir.endsWith(sep) ? dir.slice(0, -1) : dir;
+  if (process.platform === "win32") {
+    const t = target.toLowerCase();
+    const d = dirNorm.toLowerCase();
+    return t === d || t.startsWith(`${d}${sep}`);
+  }
+  return target === dirNorm || target.startsWith(`${dirNorm}${sep}`);
 }
 
 /**
@@ -534,12 +547,7 @@ export function isImportableMcpFile(path, rootConfig = ROOT_CONFIG) {
       try { resolved = realpathSync(path); } catch { resolved = resolve(dirname(path), readlinkSync(path)); }
       let rc = rootConfig;
       try { rc = realpathSync(rootConfig); } catch { /* ignore */ }
-      const rcNorm = rc.endsWith(sep) ? rc.slice(0, -1) : rc;
-      const inside = resolved === rcNorm || resolved === rc
-        || (process.platform === "win32"
-          ? resolved.toLowerCase().startsWith(`${rcNorm.toLowerCase()}${sep}`)
-          : resolved.startsWith(`${rcNorm}${sep}`));
-      if (inside) return false;
+      if (isPathInsideDir(resolved, rc)) return false;
     }
     return st.isFile() || st.isSymbolicLink();
   } catch {
@@ -553,6 +561,74 @@ export const MCP_TEMPLATE_REL_PATHS = [
   join(".codex", "config.toml"),
   join(".vscode", "mcp.json"),
 ];
+
+export const ANTIGRAVITY_PLUGIN_NAME = "agy";
+export const ANTIGRAVITY_PLUGIN_REL_DIR = join(".agents", "plugins", ANTIGRAVITY_PLUGIN_NAME);
+export const ANTIGRAVITY_MANIFEST_REL_PATH = join(
+  ANTIGRAVITY_PLUGIN_REL_DIR, ".antigravity-plugin", "plugin.json",
+);
+export const ANTIGRAVITY_MCP_REL_PATH = join(ANTIGRAVITY_PLUGIN_REL_DIR, "mcp_config.json");
+
+export function defaultAntigravityManifest() {
+  return `${JSON.stringify({ name: ANTIGRAVITY_PLUGIN_NAME, version: "1.0.0" }, null, 2)}\n`;
+}
+
+/** Write Antigravity plugin.json when missing; returns true if created, false if already present. */
+export function ensureAntigravityManifest(rootConfig = ROOT_CONFIG) {
+  const manifest = join(rootConfig, ANTIGRAVITY_MANIFEST_REL_PATH);
+  if (existsSync(manifest)) return false;
+  ensureDir(dirname(manifest));
+  writeFileSync(manifest, defaultAntigravityManifest());
+  return true;
+}
+
+/** True when `filePath` is a Windows git-checkout plain-text symlink stub for `target`. */
+export function isCheckoutSymlinkStub(filePath, target) {
+  try {
+    const text = readFileSync(filePath, "utf8").replace(/^\uFEFF/, "").trim();
+    return text === target || text === target.replaceAll("/", "\\");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ensure `linkPath` symlinks to canonical `target`, preserving valid external
+ * MCP symlinks and non-stub regular files (including malformed JSON, with a
+ * warning) so `upgradeMcp` can import them or the user can repair them.
+ */
+function ensureCanonicalMcpLink(target, linkPath, rootConfig, { quiet = false } = {}) {
+  if (isImportableMcpFile(linkPath, rootConfig) && !(isFile(linkPath) && isCheckoutSymlinkStub(linkPath, target))) {
+    if (!readMcpJson(linkPath)) {
+      console.warn(`  ⚠ ${relative(rootConfig, linkPath)} is not valid MCP JSON — preserving`);
+    }
+    return;
+  }
+  safeSymlink(target, linkPath, { replace: true, quiet });
+}
+
+/**
+ * Self-heal root-config symlinks stripped by `npm publish` (CLAUDE.md, .mcp.json,
+ * and Antigravity's plugin mcp_config.json) and scaffold the Antigravity manifest
+ * for upgraded consumers whose root-config/ predates it.
+ *
+ * Preserves external MCP symlinks and regular files other than known git-checkout
+ * symlink stubs so hand-written or repairable configs survive until `upgradeMcp`
+ * rescues them or the user fixes them.
+ *
+ * shortcut: Antigravity shares canonical mcp.json via symlink; upgrade to a
+ * generated twin if Antigravity Desktop App needs explicit cwd on wrapped stdio.
+ */
+export function ensureRootConfigLinks(rootConfig = ROOT_CONFIG, { quiet = false } = {}) {
+  if (existsSync(join(rootConfig, "AGENTS.md"))) {
+    safeSymlink("AGENTS.md", join(rootConfig, "CLAUDE.md"), { quiet });
+  }
+  if (existsSync(join(rootConfig, ".agents", "mcp.json"))) {
+    ensureCanonicalMcpLink(".agents/mcp.json", join(rootConfig, ".mcp.json"), rootConfig, { quiet });
+    ensureAntigravityManifest(rootConfig);
+    ensureCanonicalMcpLink("../../mcp.json", join(rootConfig, ANTIGRAVITY_MCP_REL_PATH), rootConfig, { quiet });
+  }
+}
 
 // ── MCP placeholder / secret helpers ────────────────────────────────────
 

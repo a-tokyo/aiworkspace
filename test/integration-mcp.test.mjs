@@ -1,7 +1,7 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import {
-  existsSync, readFileSync, writeFileSync, mkdirSync, cpSync, chmodSync, lstatSync,
+  existsSync, readFileSync, writeFileSync, mkdirSync, cpSync, chmodSync, lstatSync, realpathSync,
 } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +19,7 @@ function seedInstalledPackage(ws) {
   const nm = join(ws, "node_modules", "aiworkspace");
   mkdirSync(nm, { recursive: true });
   cpSync(join(PKG_ROOT, "scripts"), join(nm, "scripts"), { recursive: true });
-  cpSync(join(PKG_ROOT, "root-config"), join(nm, "root-config"), { recursive: true });
+  cpSync(join(PKG_ROOT, "root-config"), join(nm, "root-config"), { recursive: true, dereference: false, verbatimSymlinks: true });
   writeFileSync(
     join(nm, "package.json"),
     JSON.stringify({ name: "aiworkspace", version: ROOT_PKG.version, scripts: ROOT_PKG.scripts }) + "\n",
@@ -63,6 +63,10 @@ describe("MCP out-of-the-box (init + upgrade)", () => {
     assert.ok(readFileSync(canonical, "utf8").includes("context7"), "bundled context7 server should be present");
 
     assert.ok(lstatSync(join(rc, ".mcp.json")).isSymbolicLink(), ".mcp.json (Claude Code) should be a symlink to canonical");
+    assert.ok(existsSync(join(rc, ".agents", "plugins", "agy", ".antigravity-plugin", "plugin.json")), "Antigravity plugin manifest should exist");
+    const rcAgyMcp = join(rc, ".agents", "plugins", "agy", "mcp_config.json");
+    assert.ok(lstatSync(rcAgyMcp).isSymbolicLink(), "Antigravity mcp_config.json should be a symlink");
+    assert.equal(realpathSync(rcAgyMcp), realpathSync(canonical), "Antigravity mcp_config.json should resolve to canonical mcp.json");
     assert.ok(!lstatSync(join(rc, ".cursor", "mcp.json")).isSymbolicLink(), ".cursor/mcp.json should be a generated twin, not a symlink");
     assert.ok(existsSync(join(rc, ".codex", "config.toml")), "codex twin should exist");
     assert.ok(existsSync(join(rc, ".vscode", "mcp.json")), "vscode twin should exist");
@@ -73,6 +77,9 @@ describe("MCP out-of-the-box (init + upgrade)", () => {
 
     assert.ok(existsSync(join(tmp.dir, ".mcp.json")), "parent-root .mcp.json symlink should exist after mirror");
     assert.ok(existsSync(join(tmp.dir, ".cursor", "mcp.json")), "parent-root .cursor/mcp.json should exist after mirror");
+    const parentAgyMcp = join(tmp.dir, ".agents", "plugins", "agy", "mcp_config.json");
+    assert.ok(existsSync(parentAgyMcp), "parent-root Antigravity mcp_config.json should exist after mirror");
+    assert.equal(realpathSync(parentAgyMcp), realpathSync(canonical), "parent-root Antigravity mcp_config.json should resolve to canonical mcp.json");
 
     const pkg = JSON.parse(readFileSync(join(ws, "package.json"), "utf8"));
     assert.equal(
