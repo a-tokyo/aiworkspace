@@ -583,7 +583,7 @@ export function ensureAntigravityManifest(rootConfig = ROOT_CONFIG) {
 }
 
 /** True when `filePath` is a Windows git-checkout plain-text symlink stub for `target`. */
-function isCheckoutSymlinkStub(filePath, target) {
+export function isCheckoutSymlinkStub(filePath, target) {
   try {
     const text = readFileSync(filePath, "utf8").replace(/^\uFEFF/, "").trim();
     return text === target || text === target.replaceAll("/", "\\");

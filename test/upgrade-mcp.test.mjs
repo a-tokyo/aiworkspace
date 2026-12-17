@@ -1081,4 +1081,24 @@ describe("upgradeMcp", () => {
     assert.ok(lstatSync(agyMcp).isSymbolicLink(), "agy/mcp_config.json should be replaced with symlink after rescue");
     assert.equal(readlinkSync(agyMcp), "../../mcp.json");
   });
+
+  it("preserves malformed hand-written .mcp.json and Antigravity mcp_config.json on upgrade while replacing checkout stubs", () => {
+    tmp = makeTmpDir();
+    const { ws } = buildFakeWorkspace(tmp.dir, { withSkill: "demo" });
+    const rc = join(ws, "root-config");
+    const rcMcp = join(rc, ".mcp.json");
+    const agyMcp = join(rc, ".agents", "plugins", "agy", "mcp_config.json");
+    mkdirSync(dirname(agyMcp), { recursive: true });
+    const malformed = '{"mcpServers":{"broken":{"type":"stdio","command":"npx",}}}\n';
+    writeFileSync(rcMcp, ".agents/mcp.json");
+    writeFileSync(agyMcp, malformed);
+
+    const res = upgradeMcp({ templateRoot: TEMPLATE_ROOT, repoDir: ws });
+
+    assert.ok(lstatSync(rcMcp).isSymbolicLink(), "checkout stub at .mcp.json should be replaced with symlink");
+    assert.equal(readlinkSync(rcMcp), ".agents/mcp.json");
+    assert.ok(lstatSync(agyMcp).isFile() && !lstatSync(agyMcp).isSymbolicLink(), "malformed agy/mcp_config.json must be preserved");
+    assert.equal(readFileSync(agyMcp, "utf8"), malformed);
+    assert.ok(!res.changedPaths.includes("root-config/.agents/plugins/agy/mcp_config.json"));
+  });
 });

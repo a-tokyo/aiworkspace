@@ -11,7 +11,7 @@ import { join, dirname, resolve, relative } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import {
-  REPO_DIR, readMcpJson, isImportableMcpFile, ensureDir, safeSymlink,
+  REPO_DIR, readMcpJson, isImportableMcpFile, isCheckoutSymlinkStub, ensureDir, safeSymlink,
   isSymlink, isFile, MCP_TEMPLATE_REL_PATHS,
   ANTIGRAVITY_MANIFEST_REL_PATH, ANTIGRAVITY_MCP_REL_PATH, ensureAntigravityManifest,
   collectMcpPlaceholders, hasMcpPlaceholder, mcpLoadEnvRel, isMcpLoadEnvWrapped,
@@ -571,7 +571,15 @@ function emitCodexToml(merged, existingToml = "") {
 }
 
 /** Create MCP entry symlink; copy-fallback on Windows but only stage real symlinks. */
-function ensureMcpEntryLink(target, linkPath, label, rel, changedPaths) {
+function ensureMcpEntryLink(target, linkPath, label, rootConfig, rel, changedPaths) {
+  if (
+    isImportableMcpFile(linkPath, rootConfig) &&
+    !(isFile(linkPath) && isCheckoutSymlinkStub(linkPath, target)) &&
+    !readMcpJson(linkPath)
+  ) {
+    console.warn(`  ⚠ ${rel(linkPath)} could not be parsed as MCP JSON — preserving (fix or remove it before syncing)`);
+    return;
+  }
   if (!safeSymlink(target, linkPath, { replace: true, quiet: true })) return;
   const pathRel = rel(linkPath);
   if (isSymlink(linkPath)) {
@@ -646,7 +654,7 @@ export function upgradeMcp({ templateRoot, repoDir = REPO_DIR }) {
     console.log(`  ✓ ${rel(canonical)}`);
   }
 
-  ensureMcpEntryLink(".agents/mcp.json", mcpRootSymlink, ".agents/mcp.json", rel, changedPaths);
+  ensureMcpEntryLink(".agents/mcp.json", mcpRootSymlink, ".agents/mcp.json", rootConfig, rel, changedPaths);
 
   const agyManifest = join(rootConfig, ANTIGRAVITY_MANIFEST_REL_PATH);
   if (ensureAntigravityManifest(rootConfig)) {
@@ -657,6 +665,7 @@ export function upgradeMcp({ templateRoot, repoDir = REPO_DIR }) {
     "../../mcp.json",
     join(rootConfig, ANTIGRAVITY_MCP_REL_PATH),
     "../../mcp.json",
+    rootConfig,
     rel,
     changedPaths,
   );
